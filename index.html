@@ -352,8 +352,9 @@ function buildHelpers(state){
       .reduce((sum,s)=> sum + (s.deductMinutes!=null ? s.deductMinutes : scheduleActualMinutes(s)), 0);
   }
   function cardBalanceHours(card){ if(card.balanceForfeited) return 0; return (card.contractedHours||0) - cardUsedMinutes(card)/60; }
-  function cardBalanceForReporting(card){ if(cardIsClosed(card) || card.balanceForfeited) return 0; return cardBalanceHours(card); }
-  function cardContractedForReporting(card){ if(cardIsClosed(card) || card.balanceForfeited) return cardUsedMinutes(card)/60; return Number(card.contractedHours||0); }
+  /* Mesma regra do site: card encerrado que manteve o saldo continua contando a sobra (negativo conta 0). */
+  function cardBalanceForReporting(card){ if(card.balanceForfeited || cardStatusKey(card)==='cancelado') return 0; const b=cardBalanceHours(card); return cardIsClosed(card) ? Math.max(0,b) : b; }
+  function cardContractedForReporting(card){ if(card.balanceForfeited || cardStatusKey(card)==='cancelado') return cardUsedMinutes(card)/60; if(cardIsClosed(card) && cardBalanceHours(card)<0) return cardUsedMinutes(card)/60; return Number(card.contractedHours||0); }
   function reportTotals(cards){
     let contracted=0, usedMin=0, balance=0;
     cards.forEach(c=>{ contracted+=cardContractedForReporting(c); usedMin+=cardUsedMinutes(c); balance+=cardBalanceForReporting(c); });
