@@ -606,7 +606,11 @@ function renderDashboard(state){
   const overdueBody = overdueList(overdueRows);
   sideHtml += chartCardCarousel('📋','Agendas vencidas','Pendentes com data já passada ou não realizadas', 'carousel-bal', overdueBody);
 
-  const perfAnalysts = analysts.filter(a=> !a.isSupport && !a.isManager);
+  /* Desempenho por analista: fora Suporte, Consulta e a Coordenadora (perfil isCoordinator — Sabrina).
+     Também exclui pelo nome, caso o perfil ainda não esteja marcado no cadastro. */
+  const EXCLUDE_PERF_NAMES = ['sabrina'];
+  const perfAnalysts = analysts.filter(a=> !a.isSupport && !a.isManager && !a.isCoordinator
+    && !EXCLUDE_PERF_NAMES.some(n=> String(a.name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/\s+/)[0]===n));
   let analystHtml;
   if(!perfAnalysts.length){
     analystHtml = '<div class="empty">Nenhum analista para exibir.</div>';
