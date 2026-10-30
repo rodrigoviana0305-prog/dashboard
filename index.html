@@ -666,18 +666,29 @@ function renderDashboard(state){
 
 function renderAgendaDoDia(state, H, today, clients, analysts, supportAnalystIds){
   document.getElementById('agenda-date').textContent = fmtDateBR(today);
-  const all = state.schedules.filter(s=> s.status!=='nao_realizada' && H.scheduleSpansDate(s, today) && !H.scheduleAnalystIds(s).some(id=>supportAnalystIds.has(id)));
+  /* Agenda com vários analistas: aparece uma vez para CADA analista (na cor dele), lado a lado.
+     Analistas de Suporte não aparecem, mas não escondem a agenda dos demais. */
+  const all = [];
+  state.schedules.forEach(s=>{
+    if(s.status==='nao_realizada' || !H.scheduleSpansDate(s, today)) return;
+    const ids = H.scheduleAnalystIds(s);
+    const shown = ids.filter(id=>!supportAnalystIds.has(id));
+    if(ids.length && !shown.length) return;                       // só analistas de Suporte
+    if(!shown.length){ all.push(Object.assign({}, s, {_aid:null, _others:0})); return; }
+    shown.forEach(id=> all.push(Object.assign({}, s, {_aid:id, _others: shown.length-1})));
+  });
   const allDayScheds = all.filter(s=>s.allDay);
   const timedScheds = all.filter(s=>!s.allDay);
+  const evAnalyst = s=> byId(analysts, s._aid!==undefined ? s._aid : H.scheduleAnalystIds(s)[0]);
 
   const alldayEl = document.getElementById('agenda-allday');
   if(!allDayScheds.length){ alldayEl.innerHTML = ''; }
   else {
     alldayEl.innerHTML = allDayScheds.map(s=>{
-      const analyst = byId(analysts, H.scheduleAnalystIds(s)[0]);
+      const analyst = evAnalyst(s);
       const color = analyst ? (analyst.inactive?'#B9CAD5':analyst.color) : 'var(--ink-faint)';
       const client = s.clientId ? byId(clients, s.clientId) : null;
-      return '<div class="agenda-allday-chip" style="background:'+color+';">'+esc(s.type||'Dia todo')+(client?' · '+esc(client.name):'')+'</div>';
+      return '<div class="agenda-allday-chip" style="background:'+color+';">'+esc(s.type||'Dia todo')+(client?' · '+esc(client.name):'')+(analyst?' · '+esc(analyst.name):'')+'</div>';
     }).join('');
   }
 
@@ -724,7 +735,7 @@ function renderAgendaDoDia(state, H, today, clients, analysts, supportAnalystIds
 
     laidOut.forEach(item=>{
       const s = item.sched;
-      const analyst = byId(analysts, H.scheduleAnalystIds(s)[0]);
+      const analyst = evAnalyst(s);
       const color = analyst ? (analyst.inactive?'#B9CAD5':analyst.color) : '#8A9AAA';
       if(analyst) usedAnalysts.add(analyst.id);
       const textColor = readableTextColor(color);
@@ -745,7 +756,7 @@ function renderAgendaDoDia(state, H, today, clients, analysts, supportAnalystIds
         + 'background:'+color+';color:'+textColor+';" '
         + 'title="'+esc((s.startTime||'')+'–'+(s.endTime||'')+' · '+(client?client.name:s.type)+' · '+(analyst?analyst.name:''))+'">'
         + '<div class="t">'+esc(s.startTime||'')+' '+esc(client?client.name:(s.type||''))+'</div>'
-        + (height>30 ? '<div class="c">'+esc(analyst?analyst.name:'')+'</div>' : '')
+        + (height>30 ? '<div class="c">'+esc(analyst?analyst.name:'')+(s._others?' <span style="opacity:.8;">(+'+s._others+')</span>':'')+'</div>' : '')
         + '</div>';
     });
 
