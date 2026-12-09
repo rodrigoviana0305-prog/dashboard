@@ -933,14 +933,28 @@ async function restoreDashCache(){
 }
 
 /* ---- download leve de uma tabela ---- */
+/* O Supabase devolve no máximo 1000 linhas por consulta: tabelas maiores são lidas em páginas. */
+async function sbSelectAll(table, cols){
+  const base = ()=> sb.from(table).select(cols);
+  const probe = base();
+  if(!probe || typeof probe.range !== 'function' || typeof probe.order !== 'function') return await probe;
+  let all = [];
+  for(let from=0; from<1000000; from+=1000){
+    const r = await base().order('id', {ascending:true}).range(from, from+999);
+    if(r && r.error) return r;
+    const d = r.data || []; all = all.concat(d);
+    if(d.length < 1000) break;
+  }
+  return {data: all, error: null};
+}
 async function fetchTableFull(table){
-  const r = await sb.from(table).select('id, data'); if(r.error) throw r.error;
+  const r = await sbSelectAll(table, 'id, data'); if(r.error) throw r.error;
   const m = new Map(); (r.data||[]).forEach(x=>m.set(x.id, x.data)); tableRows[table] = m;
 }
 async function fetchTableDelta(table){
   const cur = tableRows[table];
   if(!cur || !cur.size) return fetchTableFull(table);
-  const idx = await sb.from(table).select('id, v:data->>_v'); if(idx.error) throw idx.error;
+  const idx = await sbSelectAll(table, 'id, v:data->>_v'); if(idx.error) throw idx.error;
   const remote = idx.data||[];
   const need = remote.filter(x=>{ const local = cur.get(x.id); return !local || String(local._v==null?'':local._v) !== String(x.v==null?'':x.v); }).map(x=>x.id);
   if(need.length > remote.length*0.5) return fetchTableFull(table);
