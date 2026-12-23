@@ -906,6 +906,8 @@ function startRealtime(){
   }catch(e){ console.warn('[NEO] tempo real indisponível', e); rtChannel = null; rtSubscribed = false; }
 }
 let realtimeTouched = {};
+const lastVerifiedAt = {};          // table -> última conferência pela lista de versões
+const VERIFY_EVERY_MS = 60 * 60000; // 1 hora
 
 /* ---- cache no aparelho (IndexedDB) ---- */
 const DASH_CACHE_DB = 'neo_dashboard_cache', DASH_CACHE_KEY = 'v1';
@@ -978,7 +980,15 @@ async function loadAndRender(){
   if(!lastKnownUpdatedAt && !Object.keys(dashState).length){
     if(await restoreDashCache()){ renderKeepingScroll(); showApp(); }
   }
-  const changedEntries = ENTITY_TABLES.filter(({table}) => !tableRows[table] || (meta[table] && meta[table] !== tableUpdatedAt[table]));
+  let changedEntries = ENTITY_TABLES.filter(({table}) => !tableRows[table] || (meta[table] && meta[table] !== tableUpdatedAt[table]));
+  /* Economia: tabela cuja mudança já chegou pelo tempo real (linha aplicada direto) não é baixada de novo.
+     Por segurança, cada tabela é conferida pela lista de versões no máximo uma vez por hora. */
+  const now = Date.now();
+  changedEntries = changedEntries.filter(({table})=>{
+    const trusted = rtSubscribed && realtimeTouched[table] && tableRows[table] && (now - (lastVerifiedAt[table]||0)) < VERIFY_EVERY_MS;
+    if(trusted){ tableUpdatedAt[table] = meta[table]; delete realtimeTouched[table]; saveDashCacheSoon(); }
+    return !trusted;
+  });
 
   if(!changedEntries.length){
     if(lastRenderDay && lastRenderDay !== todayISO() && Object.keys(dashState).length) renderKeepingScroll();
@@ -990,7 +1000,7 @@ async function loadAndRender(){
   }
 
   await Promise.all(changedEntries.map(({table}) => fetchTableDelta(table)));
-  changedEntries.forEach(({table})=>{ tableUpdatedAt[table] = meta[table]; delete realtimeTouched[table]; });
+  changedEntries.forEach(({table})=>{ tableUpdatedAt[table] = meta[table]; delete realtimeTouched[table]; lastVerifiedAt[table] = Date.now(); });
   lastKnownUpdatedAt = true;
   rowsToState();
 
