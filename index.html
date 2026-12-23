@@ -294,6 +294,11 @@ function readableTextColor(hex){
 }
 const FERIAS_TYPE_NAME = 'Férias';
 const FERIAS_MIN_PER_WEEKDAY = 8*60+48;
+/* Jornada diária conforme a data (mesma regra do implanta.html):
+   até 15/12/2026 = 8h48 · de 16/12/2026 a 15/12/2027 = 8h24 · a partir de 16/12/2027 = 8h. */
+const JORNADA_FASES = [ {from:'2027-12-16', min:8*60}, {from:'2026-12-16', min:8*60+24} ];
+function jornadaMinOn(iso){ const d = String(iso||'').slice(0,10); for(const f of JORNADA_FASES){ if(d && d >= f.from) return f.min; } return FERIAS_MIN_PER_WEEKDAY; }
+function jornadaMinBetween(startIso, endIso, onlyWeekdays){ let t = 0, d = startIso, g = 0; while(d && d <= endIso && g++ < 4000){ if(!onlyWeekdays || isWeekdayISO(d)) t += jornadaMinOn(d); d = addDaysISO(d, 1); } return t; }
 
 function buildHelpers(state){
   function isFeriasType(name){ return !!(name && name.toLowerCase()===FERIAS_TYPE_NAME.toLowerCase()); }
@@ -306,10 +311,10 @@ function buildHelpers(state){
   function scheduleOverlapsRange(s, start, end){ if(s.allDay) return (s.endDate||s.date) >= start && s.date <= end; return s.date >= start && s.date <= end; }
   function scheduleMinutesPerAnalyst(s){
     if(s.allDay){
-      if(isFeriasType(s.type)) return countWeekdaysBetweenISO(s.date, s.endDate||s.date) * FERIAS_MIN_PER_WEEKDAY;
+      if(isFeriasType(s.type)) return jornadaMinBetween(s.date, s.endDate||s.date, true);
       // Mesma regra do app principal (implanta.html): qualquer agenda de dia
       // todo representa a jornada cheia do analista (8h48), não 8h fixas.
-      return FERIAS_MIN_PER_WEEKDAY*scheduleDayCount(s);
+      return jornadaMinBetween(s.date, s.endDate||s.date, false);
     }
     return timeToMin(s.endTime)-timeToMin(s.startTime);
   }
@@ -317,8 +322,8 @@ function buildHelpers(state){
   /* Minutos de UM analista num dia específico (mesma regra do Painel Geral: dia todo = jornada cheia; Férias só em dia útil). */
   function scheduleMinutesOnSpecificDay(s, day){
     if(!s.allDay) return scheduleMinutesPerAnalyst(s);
-    if(isFeriasType(s.type)) return isWeekdayISO(day) ? FERIAS_MIN_PER_WEEKDAY : 0;
-    return FERIAS_MIN_PER_WEEKDAY;
+    if(isFeriasType(s.type)) return isWeekdayISO(day) ? jornadaMinOn(day) : 0;
+    return jornadaMinOn(day);
   }
   /* Horas trabalhadas (concluídas) de um analista no intervalo, somadas dia a dia — igual ao Painel Geral e aos Relatórios. */
   function analystMinutesInRange(analystId, startISO, endISO, pred){
