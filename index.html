@@ -886,8 +886,18 @@ function applyRealtimePayload(table, payload){
   if(!row || row.id==null || !row.data || typeof row.data !== 'object') return false;   // aviso sem a linha: confere pelo caminho leve
   map.set(row.id, row.data); return true;
 }
-function startRealtime(){
+let rtFailures = 0, rtRetryTimer = null;
+function scheduleRealtimeRetry(){
+  if(rtRetryTimer) return;                                     // evita tentativas duplicadas
+  rtFailures++;
+  const waitMs = Math.min(15 * 60000, 60000 * Math.pow(2, Math.min(4, rtFailures - 1)));   // 1, 2, 4, 8, 15 min
+  rtRetryTimer = setTimeout(function(){ rtRetryTimer = null; startRealtime(); }, waitMs);
+}
+async function startRealtime(){
   try{
+    if(rtChannel) return;
+    /* Garante que o tempo real use a sessão atual da TV (sessão restaurada do aparelho ou renovada). */
+    try{ const g = await sb.auth.getSession(); const tok = g && g.data && g.data.session && g.data.session.access_token; if(tok && sb.realtime && sb.realtime.setAuth) sb.realtime.setAuth(tok); }catch(e){}
     if(rtChannel) return;
     rtChannel = sb.channel('neo-dashboard-tv');
     ENTITY_TABLES.forEach(function(t){
@@ -896,14 +906,19 @@ function startRealtime(){
         else { clearTimeout(refreshTimer); refreshTimer = setTimeout(refreshLoop, 3000); }
       });
     });
-    rtChannel.subscribe(function(status){
+    const ch = rtChannel;
+    ch.subscribe(function(status, err){
+      if(ch !== rtChannel) return;                             // aviso de um canal antigo, já descartado
       rtSubscribed = (status === 'SUBSCRIBED');
+      if(rtSubscribed){ rtFailures = 0; return; }
       if(status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED'){
-        try{ sb.removeChannel(rtChannel); }catch(e){}
-        rtChannel = null; rtSubscribed = false; setTimeout(startRealtime, 60000);
+        console.warn('[NEO] tempo real caiu:', status, err && (err.message || err));
+        rtChannel = null; rtSubscribed = false;
+        try{ sb.removeChannel(ch); }catch(e){}
+        scheduleRealtimeRetry();
       }
     });
-  }catch(e){ console.warn('[NEO] tempo real indisponível', e); rtChannel = null; rtSubscribed = false; }
+  }catch(e){ console.warn('[NEO] tempo real indisponível', e); rtChannel = null; rtSubscribed = false; scheduleRealtimeRetry(); }
 }
 let realtimeTouched = {};
 const lastVerifiedAt = {};          // table -> última conferência pela lista de versões
